@@ -13,6 +13,20 @@ jobs:
   ci:
     runs-on: ubuntu-latest
 
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: mansety_edu
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
     steps:
       - name: Checkout code
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -32,6 +46,11 @@ jobs:
           node-version: '22'
 
       - name: Setup Application
+        env:
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: mansety_edu
+          DB_USERNAME: root
+          DB_PASSWORD: root
         run: composer setup
 
       - name: Run CI Checks
