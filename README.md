@@ -1,127 +1,132 @@
-# منصتي التعليمية — Educational Platform
+# منصتي التعليمية — Arabic E-Learning Platform
 
-An Arabic (RTL) e-learning platform for secondary-school students, built on
-**Laravel 11 + Blade** with a Vite/anime.js front end. It ships three separate
-areas behind role-based access:
+A full-stack, Arabic-first (RTL) e-learning platform for Egyptian secondary-school
+students (الثالثة الثانوية / الاعدادية). Students discover courses, enrol through a
+payment flow, work through lessons, take scheduled quizzes, submit assignments,
+track progress, and earn downloadable PDF certificates. Teachers author their own
+courses and grade submissions; admins run the catalogue, orders, plans and support
+inbox.
 
-- **Public marketing site** — home, course catalogue, teacher profiles, pricing,
-  about, FAQ, contact.
-- **Student area** (`/dashboard`) — enrolled courses, lessons, tests,
-  assignments, results, certificates, profile and settings.
-- **Teacher area** (`/teacher`) — manage own courses, lessons, assignments,
-  submissions/grading, tests and questions.
-- **Admin area** (`/admin`) — teachers, students, orders/refunds, plans,
-  contact messages, certificates.
+Built with **Laravel 11 + Blade** and a hand-written CSS/Vite/anime.js front end —
+no React, no Inertia, no CSS framework. The codebase is intentionally small and
+readable, with 79 feature tests covering the real HTTP flows.
 
-Stack: PHP 8.2+, Laravel 11, Blade, Tailwind-free hand-written CSS, Vite 5,
-anime.js, Paymob for payments, mPDF for certificate download, PHPUnit 11.
+## Screenshots
 
-## Setup
+Captured from the running application (`docs/screenshots/`):
+
+| Public home | Course catalogue |
+| --- | --- |
+| ![Home page](docs/screenshots/home.png) | ![Course catalogue](docs/screenshots/courses.png) |
+
+| Student dashboard | My courses |
+| --- | --- |
+| ![Student dashboard](docs/screenshots/student-dashboard.png) | ![My courses](docs/screenshots/student-courses.png) |
+
+## Key features
+
+- **Public site** — animated RTL landing page, searchable/filterable course
+  catalogue (by grade and keyword, including teacher names), teacher profiles,
+  pricing plans, about, FAQ and a validated contact form whose messages land in
+  the admin inbox.
+- **Student dashboard** — enrolled courses, lesson viewer with one-click
+  completion toggling, scheduled tests/quizzes, assignment uploads, results,
+  certificates, notifications, profile, password and notification preferences.
+- **Teacher workspace** — CRUD for their own courses, lessons, assignments and
+  tests/questions, plus student lists, submission grading and test results.
+  Teachers are scoped to their own courses (`TeacherBaseController`).
+- **Admin console** — teacher and student management, orders/refunds, subscription
+  plans, contact-message replies and certificate management.
+- **Payments** — Paymob card/wallet checkout with HMAC-verified browser callback
+  and server-to-server webhook, plus a built-in mock checkout for local
+  development. Course orders create one enrolment; plan orders create a
+  subscription and enrol the student in every course.
+
+## Backend highlights
+
+| Area | Implementation |
+| --- | --- |
+| **Authentication** | Session-based auth with custom `RegisteredUserController` / `AuthenticatedSessionController`, validated registration (grade enum, confirmed password, unique email), remember-me, password change, and role-based post-login redirects. |
+| **Roles & permissions** | `student` / `teacher` / `admin` role column plus dedicated `admin` and `teacher` middleware aliases (`bootstrap/app.php`, `app/Http/Middleware/`). Teacher controllers additionally verify ownership of each course/lesson/test before allowing edits. |
+| **Enrolment & checkout** | `CheckoutController` + `PaymobService` create idempotent `Order` records, verify Paymob's SHA-512 HMAC with `hash_equals`, and fulfil `Course` or `Plan` orders exactly once even if both callback and webhook fire. CSRF is exempted for the server-to-server `payment/webhook` route. |
+| **Lessons & progress** | `ProgressService::recalculate()` derives `Enrollment.progress` and `next_lesson` from real `lesson_completions` rows and recomputes everyone in a course when a teacher changes its lessons. |
+| **Quizzes & grading** | `Test`, `Question`, `QuestionOption`, `TestResult` and `TestAnswer` models. `DashboardController::testSubmit()` enforces enrolment, single attempt and `scheduled_at`, scores weighted points against `total_marks`, and stores each selected option. Teachers manage questions and view results. |
+| **Assignments** | File + notes submission, teacher grading, and re-submission blocked once graded. |
+| **Certificates** | Auto-issued once progress reaches 100%; score is the average of test and graded-assignment percentages (default 100 when none exist). Downloaded as an Arabic-shaped A4-landscape PDF via mPDF (`CertificateController`). In-app notifications are created via `User::notifyPlatform()`, which logs mail-transport failures instead of aborting the business action. |
+
+## Tech stack
+
+- **Backend:** PHP 8.2+, Laravel 11, Eloquent/SQLite (tests) & MySQL (app),
+  mPDF for Arabic PDF certificates, Paymob HTTP API.
+- **Frontend:** Blade templates, vanilla CSS with custom properties and RTL
+  layout, Vite 5, anime.js for word-staggered hero reveals, scroll reveals,
+  ambient section-mood transitions and cursor glow.
+- **Quality:** PHPUnit 11 (79 feature tests / 252 assertions), Laravel Pint,
+  GitHub Actions CI on pushes and pull requests (PHP 8.3 + MySQL 8 service).
+
+## Local setup
+
+Requires PHP 8.2+ (with `pdo_mysql`, `mbstring`, `xml`, `curl`, `zip`, `intl`),
+Composer 2, Node 20+ and MySQL/MariaDB.
 
 ```bash
-git clone <this-repo> edu-platform
+git clone https://github.com/Ashraf1902/edu-platform.git
 cd edu-platform
 composer install
 npm install
-cp .env.example .env      # Windows: copy .env.example .env
+cp .env.example .env          # Windows: copy .env.example .env
 php artisan key:generate
 ```
 
-Point `DB_*` in `.env` at your MySQL/MariaDB database, then:
+Edit `.env` and point `DB_*` at an existing MySQL database, then:
 
 ```bash
 php artisan migrate --seed
-npm run build             # or `npm run dev` while developing
+npm run build                 # or `npm run dev` with hot reload
 php artisan serve
 ```
 
-Visit http://localhost:8000.
+Open <http://localhost:8000>. For a quick local payment demo without a Paymob
+account, set `PAYMOB_MOCK=true` in `.env` to enable `/checkout/mock/{order}`.
 
-### Seeded logins
+### Seeded demo accounts
 
-All demo accounts use the password `password`.
+All demo accounts use the password **`password`**.
 
-| Role | Email |
-| --- | --- |
-| Student (fully populated dashboard) | `student@demo.com` |
-| Admin | `admin@mansety.edu` |
-| Teacher (math) | `ahmed.saleem@teacher.demo` |
+| Role | Email | Notes |
+| --- | --- | --- |
+| Student | `student@demo.com` | Fully populated dashboard: enrolled in all 4 courses, lesson completions, graded quiz + assignment, a certificate and 6 notifications |
+| Admin | `admin@mansety.edu` | Admin console |
+| Teacher (math) | `ahmed.saleem@teacher.demo` | Teacher workspace |
 
-The seeder creates 4 teachers (math, physics, chemistry, English), 4 flagship
-courses, and per course 6 lessons, 2 tests and 2 assignments. The demo student is
-enrolled in all 4 courses with proportional lesson completions, a graded quiz +
-assignment, a certificate for the completed course, and 6 notifications — so no
-dashboard page renders empty.
+The seeders create 4 teachers (math, physics, chemistry, English), 4 flagship
+courses, 6 lessons, 2 tests and 2 assignments per course, plus 4 subscription
+plans (monthly, quarterly, semi-annual, annual).
 
-## Payments
-
-Payments go through Paymob (`app/Services/PaymobService.php`,
-`app/Http/Controllers/CheckoutController.php`).
-
-Set `PAYMOB_*` in `.env` from your Paymob dashboard:
-
-```
-PAYMOB_API_KEY=
-PAYMOB_INTEGRATION_ID_CARD=
-PAYMOB_INTEGRATION_ID_WALLET=
-PAYMOB_IFRAME_ID=
-PAYMOB_HMAC=
-PAYMOB_CURRENCY=EGP
-```
-
-- `GET /payment/callback` — browser redirect after paying in the iframe.
-- `POST /payment/webhook` — server-to-server notification. Both are exempt from
-  CSRF (see `bootstrap/app.php`).
-- Both verify Paymob's HMAC before fulfilling an order; a bad HMAC is treated as
-  spoofed and ignored. Orders are idempotent, so a callback and a webhook both
-  firing will not double-enroll.
-- A paid **course** order creates an enrollment; a paid **plan** order creates a
-  subscription and enrolls the student in every course.
-- Set `PAYMOB_MOCK=true` to use the built-in fake checkout page
-  (`/checkout/mock/{order}`) instead of calling Paymob.
-
-## Tests
+## Tests & CI
 
 ```bash
-php artisan test          # 78 feature tests
-composer lint             # Pint code style (writes)
-composer ci:check         # Pint --test + full suite (what CI runs)
+php artisan test        # full feature suite (SQLite in-memory, seeded per test)
+composer lint           # Pint code-style fixes
+composer ci:check       # Pint --test + full suite — exactly what CI runs
 ```
 
-The suite runs against SQLite in memory (`phpunit.xml`) and is seeded per test,
-so it needs no external services. Tests are grouped as:
+CI (`.github/workflows/tests.yml`) installs dependencies from `composer.lock`,
+provisions MySQL 8, runs `composer setup` (migrate + seed) and `composer ci:check`
+on every push to `main` and every pull request. Tests themselves use SQLite
+`:memory:` from `phpunit.xml`, so they need no external services locally.
 
-- `PublicPagesTest` — marketing pages, course search/grade filters, contact form
-- `AuthenticationTest` — register, login redirects per role, logout
-- `DashboardTest` — every dashboard page, lesson toggling, test submission,
-  assignment submission, profile/password/preferences updates
-- `RoleAccessTest` — student/teacher/admin boundaries and teacher course ownership
-- `CheckoutTest` — mock checkout, ownership checks, webhook HMAC verification
-- `ProgressServiceTest` — progress calculation and certificate issuance
+Test groups: `AuthenticationTest`, `LearningJourneyTest` (register → enrol →
+complete lessons → certificate → quiz), `DashboardTest`, `RoleAccessTest`,
+`CheckoutTest`, `ProgressServiceTest` and `PublicPagesTest`.
 
-## Frontend
+## Configuration notes
 
-Vite bundles `resources/css/app.css` and `resources/js/app.js`. The visual style
-is plain CSS variables (indigo → cyan gradient, amber highlight), no Tailwind,
-so you can restyle it by editing `resources/css/app.css`.
-
-The animation system lives in `resources/js/app.js`:
-
-- **Word-based hero reveal** — the hero heading is pre-split into
-  `<span class="word">` elements in Blade and JS staggers whole words in. Arabic
-  script is cursive, so text is never split per letter.
-- **Scroll-triggered reveals** — anything tagged `data-reveal` fades in on
-  entering the viewport; `data-reveal-group` staggers its children. Falls back to
-  showing everything if `IntersectionObserver` is unavailable.
-- **Section mood transitions** — each `<section data-mood="...">` declares an
-  ambient hue; a fixed radial glow behind the content cross-fades as you scroll.
-- **Cursor-follow glow** — a small pointer trail, disabled on touch devices.
-- Animated counters/progress bars and a lightweight FAQ accordion.
-
-## Notes
-
-- `.env` is git-ignored; `.env.example` is the committed template. Never commit
-  real `APP_KEY`, mail or Paymob credentials.
-- `resources/views/app.blade.php`, `vite.config.ts`, `tsconfig.json`,
-  `components.json` and `routes/settings.php` belonged to an abandoned
-  Inertia/React starter and have been removed — the app is Blade-only.
+- `.env` is git-ignored; `.env.example` is the committed template with all
+  secrets left blank. Never commit real `APP_KEY`, mail or Paymob credentials.
+- Paymob integration is configured with `PAYMOB_*` variables in `.env`;
+  `config/paymob.php` reads `PAYMOB_HMAC`, which both the callback and webhook
+  verify before fulfilling an order.
+- Mail delivery is non-fatal: if SMTP is unconfigured or unreachable
+  (`530 Authentication Required`, etc.), the exception is reported to the log
+  and the in-app notification and certificate are still saved.
