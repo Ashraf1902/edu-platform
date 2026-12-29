@@ -17,9 +17,8 @@ return new class extends Migration
             $table->decimal('amount', 8, 2);
             $table->string('currency', 3)->default('EGP');
             $table->enum('status', ['pending', 'paid', 'failed', 'cancelled', 'refunded'])->default('pending');
-            $table->string('payment_method')->nullable(); // card | wallet | fawry
-            $table->string('paymob_order_id')->nullable();
-            $table->string('paymob_transaction_id')->nullable();
+            $table->string('payment_method')->nullable(); // manual | demo
+            $table->string('reference')->nullable();
             $table->dateTime('paid_at')->nullable();
             $table->timestamps();
 

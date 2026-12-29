@@ -43,21 +43,13 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [AuthenticatedSessionController::class, 'store'])->name('login.store');
 });
 
-// Paymob calls these directly (browser redirect + server-to-server webhook),
-// so they must stay outside the `auth` middleware and outside CSRF protection
-// (the CSRF exception is registered in bootstrap/app.php). Both are handled by
-// CheckoutController, which verifies Paymob's HMAC and then fulfils the order.
-Route::get('/payment/callback', [CheckoutController::class, 'callback'])
-    ->name('payment.callback');
-Route::post('/payment/webhook', [CheckoutController::class, 'webhook'])
-    ->name('payment.webhook');
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
 
     Route::get('/checkout/success', [CheckoutController::class, 'success'])->name('checkout.success');
     Route::get('/checkout/failed', [CheckoutController::class, 'failed'])->name('checkout.failed');
-    Route::get('/checkout/mock/{order}', [CheckoutController::class, 'mockShow'])->name('checkout.mock');
-    Route::post('/checkout/mock/{order}/confirm', [CheckoutController::class, 'mockConfirm'])->name('checkout.mock.confirm');
+    Route::get('/checkout/{order}/confirm', [CheckoutController::class, 'confirmShow'])->name('checkout.confirm');
+    Route::post('/checkout/{order}/confirm', [CheckoutController::class, 'confirm'])->name('checkout.confirm.store');
     Route::get('/checkout/{type}/{id}', [CheckoutController::class, 'show'])->name('checkout.show');
     Route::post('/checkout/{type}/{id}/pay', [CheckoutController::class, 'pay'])->name('checkout.pay');
 

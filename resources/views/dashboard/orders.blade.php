@@ -13,7 +13,7 @@
                     <span>#{{ $order->id }}</span>
                     <span>{{ $order->created_at->translatedFormat('j F Y') }}</span>
                     @if ($order->payment_method)
-                        <span>{{ $order->payment_method === 'wallet' ? 'محفظة إلكترونية' : 'بطاقة' }}</span>
+                        <span>{{ ['manual' => 'دفع يدوي', 'demo' => 'تأكيد تجريبي'][$order->payment_method] ?? '—' }}</span>
                     @endif
                 </div>
             </div>

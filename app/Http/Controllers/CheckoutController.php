@@ -7,18 +7,13 @@ use App\Models\Enrollment;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\Subscription;
-use App\Services\PaymobService;
 use App\Services\ProgressService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
-use RuntimeException;
 
 class CheckoutController extends Controller
 {
-    public function __construct(protected PaymobService $paymob) {}
-
     protected function resolveOrderable(string $type, int $id): Plan|Course
     {
         return match ($type) {
@@ -52,7 +47,7 @@ class CheckoutController extends Controller
     public function pay(Request $request, string $type, int $id): RedirectResponse
     {
         $request->validate([
-            'payment_method' => ['required', 'in:card,wallet'],
+            'payment_method' => ['required', 'in:manual,demo'],
         ]);
 
         $orderable = $this->resolveOrderable($type, $id);
@@ -63,43 +58,33 @@ class CheckoutController extends Controller
             'orderable_id' => $orderable->id,
             'title' => $type === 'plan' ? "اشتراك {$orderable->name}" : $orderable->title,
             'amount' => $orderable->price,
-            'currency' => config('paymob.currency', 'EGP'),
+            'currency' => 'EGP',
             'status' => 'pending',
             'payment_method' => $request->payment_method,
         ]);
 
-        if (config('paymob.mock')) {
-            return redirect()->route('checkout.mock', $order);
-        }
-
-        try {
-            $iframeUrl = $this->paymob->getIframeUrl($order, $user, $request->payment_method);
-
-            return redirect()->away($iframeUrl);
-        } catch (RuntimeException $e) {
-            $order->update(['status' => 'failed']);
-
-            return back()->withErrors(['payment' => $e->getMessage()]);
-        }
+        return redirect()->route('checkout.confirm', $order);
     }
 
-    public function mockShow(Order $order)
+    /**
+     * Self-contained confirmation step: no external gateway is involved.
+     * The student either confirms completion (manual transfer / demo) or cancels.
+     */
+    public function confirmShow(Order $order)
     {
         abort_unless($order->user_id === Auth::id(), 403);
-        abort_unless(config('paymob.mock'), 404);
         abort_unless($order->status === 'pending', 403, 'هذا الطلب تم معالجته بالفعل.');
 
-        return view('checkout.mock', compact('order'));
+        return view('checkout.confirm', compact('order'));
     }
 
-    public function mockConfirm(Request $request, Order $order): RedirectResponse
+    public function confirm(Request $request, Order $order): RedirectResponse
     {
         abort_unless($order->user_id === Auth::id(), 403);
-        abort_unless(config('paymob.mock'), 404);
         abort_unless($order->status === 'pending', 403, 'هذا الطلب تم معالجته بالفعل.');
 
         if ($request->boolean('success')) {
-            $this->fulfillOrder($order, 'MOCK-'.uniqid());
+            $this->fulfillOrder($order, 'MANUAL-'.strtoupper(uniqid()));
 
             return redirect()->route('checkout.success');
         }
@@ -107,68 +92,6 @@ class CheckoutController extends Controller
         $order->update(['status' => 'failed']);
 
         return redirect()->route('checkout.failed');
-    }
-
-    /**
-     * Paymob redirects the customer's browser here after they finish paying
-     * in the iframe. This is a GET request with the transaction data flattened
-     * into the query string, including an `hmac` param we must verify.
-     */
-    public function callback(Request $request)
-    {
-        $data = $request->query();
-        $verified = $this->paymob->verifyHmac($data, $data['hmac'] ?? null);
-
-        $order = $this->findOrderFromMerchantId($data['merchant_order_id'] ?? null);
-
-        if (! $verified || ! $order) {
-            Log::warning('Paymob callback failed verification or order lookup', ['data' => $data]);
-
-            return redirect()->route('checkout.failed');
-        }
-
-        $success = filter_var($data['success'] ?? false, FILTER_VALIDATE_BOOLEAN);
-
-        if ($success) {
-            $this->fulfillOrder($order, $data['id'] ?? null);
-
-            return redirect()->route('checkout.success');
-        }
-
-        $order->update(['status' => 'failed']);
-
-        return redirect()->route('checkout.failed');
-    }
-
-    /**
-     * Paymob's server-to-server webhook (more reliable than the browser
-     * callback, since it doesn't depend on the customer's browser). The
-     * transaction data arrives as JSON under `obj`; the `hmac` is a query param.
-     */
-    public function webhook(Request $request)
-    {
-        $data = $request->input('obj', []);
-        $hmac = $request->query('hmac');
-
-        $verified = $this->paymob->verifyHmac($data, $hmac);
-        $merchantOrderId = data_get($data, 'order.merchant_order_id');
-        $order = $this->findOrderFromMerchantId($merchantOrderId);
-
-        if (! $verified || ! $order) {
-            Log::warning('Paymob webhook failed verification or order lookup', ['data' => $data]);
-
-            return response()->json(['status' => 'ignored'], 200);
-        }
-
-        $success = filter_var(data_get($data, 'success', false), FILTER_VALIDATE_BOOLEAN);
-
-        if ($success) {
-            $this->fulfillOrder($order, data_get($data, 'id'));
-        } else {
-            $order->update(['status' => 'failed']);
-        }
-
-        return response()->json(['status' => 'ok'], 200);
     }
 
     public function success()
@@ -188,25 +111,16 @@ class CheckoutController extends Controller
         return view('dashboard.orders', compact('orders'));
     }
 
-    protected function findOrderFromMerchantId(?string $merchantOrderId): ?Order
-    {
-        if (! $merchantOrderId || ! preg_match('/^ORDER-(\d+)-/', $merchantOrderId, $matches)) {
-            return null;
-        }
-
-        return Order::find((int) $matches[1]);
-    }
-
-    protected function fulfillOrder(Order $order, ?string $paymobTransactionId): void
+    protected function fulfillOrder(Order $order, string $reference): void
     {
         if ($order->isPaid()) {
-            return; // already fulfilled, e.g. callback + webhook both fired
+            return; // idempotent: never fulfil the same order twice
         }
 
         $order->update([
             'status' => 'paid',
             'paid_at' => now(),
-            'paymob_transaction_id' => $paymobTransactionId,
+            'reference' => $reference,
         ]);
 
         if ($order->orderable_type === Course::class) {
@@ -243,6 +157,6 @@ class CheckoutController extends Controller
             });
         }
 
-        $order->user->notifyPlatform('💳', 'تم الدفع بنجاح', "تم تأكيد اشتراكك في {$order->title}");
+        $order->user->notifyPlatform('💳', 'تم تأكيد الطلب بنجاح', "تم تفعيل اشتراكك في {$order->title}");
     }
 }

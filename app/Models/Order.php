@@ -13,7 +13,7 @@ class Order extends Model
 
     protected $fillable = [
         'user_id', 'orderable_type', 'orderable_id', 'title', 'amount', 'currency',
-        'status', 'payment_method', 'paymob_order_id', 'paymob_transaction_id', 'paid_at',
+        'status', 'payment_method', 'reference', 'paid_at',
     ];
 
     protected function casts(): array
@@ -37,11 +37,5 @@ class Order extends Model
     public function isPaid(): bool
     {
         return $this->status === 'paid';
-    }
-
-    /** Amount in cents/piastres, as Paymob's API expects. */
-    public function amountInCents(): int
-    {
-        return (int) round($this->amount * 100);
     }
 }
