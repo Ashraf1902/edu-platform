@@ -17,7 +17,6 @@ class LearningJourneyTest extends TestCase
     public function test_a_new_student_can_register_enrol_complete_lessons_and_submit_a_quiz(): void
     {
         $this->seed();
-        config(['paymob.mock' => true]);
 
         // 1. Authentication: register a fresh student account.
         $this->post(route('register.store'), [
@@ -39,7 +38,7 @@ class LearningJourneyTest extends TestCase
             ->assertSee($course->title);
 
         $this->post(route('checkout.pay', ['type' => 'course', 'id' => $course->id]), [
-            'payment_method' => 'card',
+            'payment_method' => 'demo',
         ])->assertRedirect();
 
         $order = Order::where('user_id', $student->id)
@@ -47,7 +46,7 @@ class LearningJourneyTest extends TestCase
             ->where('orderable_id', $course->id)
             ->firstOrFail();
 
-        $this->post(route('checkout.mock.confirm', $order), ['success' => true])
+        $this->post(route('checkout.confirm.store', $order), ['success' => true])
             ->assertRedirect(route('checkout.success'));
 
         $enrollment = Enrollment::where('user_id', $student->id)
