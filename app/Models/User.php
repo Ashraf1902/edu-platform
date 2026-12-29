@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class User extends Authenticatable
 {
@@ -67,7 +68,13 @@ class User extends Authenticatable
         $this->appNotifications()->create(compact('icon', 'title', 'body'));
 
         if ($this->notify_email) {
-            Mail::to($this->email)->send(new PlatformNotificationMail($title, $body));
+            try {
+                Mail::to($this->email)->send(new PlatformNotificationMail($title, $body));
+            } catch (Throwable $e) {
+                // A misconfigured or unreachable mail server must not abort
+                // certificate issuance, grading, or database seeding.
+                report($e);
+            }
         }
     }
 
