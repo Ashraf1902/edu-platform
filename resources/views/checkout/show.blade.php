@@ -7,7 +7,7 @@
     <div class="container auth-wrap" data-animate="auth-card">
         <div class="auth-card">
             <h1>إتمام الشراء</h1>
-            <p class="muted">راجع طلبك قبل الدفع.</p>
+            <p class="muted">راجع طلبك قبل تأكيد الاشتراك.</p>
 
             @if ($errors->any())
                 <div class="alert alert-error">
@@ -33,20 +33,20 @@
 
             <form method="POST" action="{{ route('checkout.pay', ['type' => $type, 'id' => $orderable->id]) }}" class="auth-form">
                 @csrf
-                <p class="muted" style="margin:6px 0 4px;">اختر طريقة الدفع</p>
+                <p class="muted" style="margin:6px 0 4px;">اختر طريقة تأكيد الطلب</p>
                 <label class="payment-option">
-                    <input type="radio" name="payment_method" value="card" checked>
-                    💳 بطاقة ائتمان / خصم مباشر
+                    <input type="radio" name="payment_method" value="manual" checked>
+                    🏦 تحويل بنكي / دفع يدوي
                 </label>
                 <label class="payment-option">
-                    <input type="radio" name="payment_method" value="wallet">
-                    📱 محفظة إلكترونية / فوري
+                    <input type="radio" name="payment_method" value="demo">
+                    🧪 تأكيد تجريبي فوري (بدون خصم مبلغ)
                 </label>
 
-                <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:10px;">ادفع الآن — {{ $amount }} جنيه</button>
+                <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:10px;">متابعة تأكيد الطلب — {{ $amount }} جنيه</button>
             </form>
 
-            <p class="auth-footer">الدفع مؤمّن عبر Paymob 🔒</p>
+            <p class="auth-footer">لا يتم خصم أي مبلغ عبر المنصة؛ يتم تأكيد الطلب يدوياً أو تجريبياً 🔒</p>
         </div>
     </div>
 </section>

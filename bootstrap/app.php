@@ -18,11 +18,6 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
-        // Paymob posts server-to-server to /payment/webhook, which cannot send a CSRF token.
-        $middleware->validateCsrfTokens(except: [
-            'payment/webhook',
-        ]);
-
         $middleware->alias([
             'teacher' => EnsureIsTeacher::class,
             'admin' => EnsureIsAdmin::class,

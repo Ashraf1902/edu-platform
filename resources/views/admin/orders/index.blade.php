@@ -37,7 +37,7 @@
                     <td>{{ $order->user->name }}</td>
                     <td>{{ $order->title }}</td>
                     <td>{{ $order->amount }} {{ $order->currency }}</td>
-                    <td>{{ $order->payment_method === 'wallet' ? 'محفظة' : ($order->payment_method === 'card' ? 'بطاقة' : '—') }}</td>
+                    <td>{{ ['manual' => 'دفع يدوي', 'demo' => 'تأكيد تجريبي'][$order->payment_method] ?? '—' }}</td>
                     <td>
                         <span class="badge-status {{ ['paid' => 'graded', 'pending' => 'pending', 'failed' => 'submitted'][$order->status] ?? 'pending' }}">
                             {{ ['pending' => 'قيد الانتظار', 'paid' => 'تم الدفع', 'failed' => 'فشل', 'cancelled' => 'ملغي', 'refunded' => 'مسترد'][$order->status] ?? $order->status }}

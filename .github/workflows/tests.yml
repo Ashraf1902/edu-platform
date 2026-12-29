@@ -52,6 +52,7 @@ jobs:
           DB_DATABASE: mansety_edu
           DB_USERNAME: root
           DB_PASSWORD: root
+          MAIL_MAILER: array
         run: composer setup
 
       - name: Run CI Checks

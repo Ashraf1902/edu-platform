@@ -23,8 +23,6 @@ class CheckoutTest extends TestCase
         $this->seed();
 
         $this->buyer = User::where('email', 'student@demo.com')->firstOrFail();
-
-        config(['paymob.mock' => true]);
     }
 
     public function test_a_course_checkout_page_renders_for_a_buyer(): void
@@ -47,26 +45,42 @@ class CheckoutTest extends TestCase
             ->assertRedirect(route('dashboard.courses'));
     }
 
-    public function test_paying_creates_a_pending_order(): void
+    public function test_a_plan_checkout_page_renders_for_a_buyer(): void
+    {
+        $plan = Plan::firstOrFail();
+
+        $this->actingAs($this->buyer)
+            ->get(route('checkout.show', ['type' => 'plan', 'id' => $plan->id]))
+            ->assertOk()
+            ->assertViewHas('type', 'plan')
+            ->assertViewHas('amount', $plan->price);
+    }
+
+    public function test_starting_checkout_creates_a_pending_order_and_redirects_to_confirmation(): void
     {
         $course = $this->unownedCourse();
 
         $this->actingAs($this->buyer)
             ->post(route('checkout.pay', ['type' => 'course', 'id' => $course->id]), [
-                'payment_method' => 'card',
+                'payment_method' => 'manual',
             ])
             ->assertRedirect();
 
-        $this->assertDatabaseHas('orders', [
-            'user_id' => $this->buyer->id,
-            'orderable_type' => Course::class,
-            'orderable_id' => $course->id,
-            'status' => 'pending',
-            'payment_method' => 'card',
-        ]);
+        $order = Order::where('user_id', $this->buyer->id)
+            ->where('orderable_type', Course::class)
+            ->where('orderable_id', $course->id)
+            ->firstOrFail();
+
+        $this->assertSame('pending', $order->status);
+        $this->assertSame('manual', $order->payment_method);
+
+        $this->actingAs($this->buyer)
+            ->get(route('checkout.confirm', $order))
+            ->assertOk()
+            ->assertSee($order->title);
     }
 
-    public function test_paying_requires_a_valid_payment_method(): void
+    public function test_starting_checkout_requires_a_valid_payment_method(): void
     {
         $course = $this->unownedCourse();
 
@@ -80,29 +94,31 @@ class CheckoutTest extends TestCase
         $this->assertSame(0, Order::count());
     }
 
-    public function test_confirming_a_mock_course_payment_enrolls_the_buyer(): void
+    public function test_confirming_a_course_order_enrolls_the_buyer(): void
     {
         $course = $this->unownedCourse();
         $order = $this->pendingOrderFor(Course::class, $course->id);
 
         $this->actingAs($this->buyer)
-            ->post(route('checkout.mock.confirm', $order), ['success' => true])
+            ->post(route('checkout.confirm.store', $order), ['success' => true])
             ->assertRedirect(route('checkout.success'));
 
         $this->assertSame('paid', $order->fresh()->status);
+        $this->assertNotNull($order->fresh()->reference);
+        $this->assertNotNull($order->fresh()->paid_at);
         $this->assertDatabaseHas('enrollments', [
             'user_id' => $this->buyer->id,
             'course_id' => $course->id,
         ]);
     }
 
-    public function test_confirming_a_mock_plan_payment_creates_a_subscription_and_enrolls_in_every_course(): void
+    public function test_confirming_a_plan_order_creates_a_subscription_and_enrolls_in_every_course(): void
     {
         $plan = Plan::firstOrFail();
         $order = $this->pendingOrderFor(Plan::class, $plan->id);
 
         $this->actingAs($this->buyer)
-            ->post(route('checkout.mock.confirm', $order), ['success' => true])
+            ->post(route('checkout.confirm.store', $order), ['success' => true])
             ->assertRedirect(route('checkout.success'));
 
         $this->assertDatabaseHas('subscriptions', [
@@ -117,13 +133,13 @@ class CheckoutTest extends TestCase
         );
     }
 
-    public function test_a_failed_mock_payment_marks_the_order_failed_and_enrolls_nobody(): void
+    public function test_cancelling_an_order_marks_it_failed_and_enrolls_nobody(): void
     {
         $course = $this->unownedCourse();
         $order = $this->pendingOrderFor(Course::class, $course->id);
 
         $this->actingAs($this->buyer)
-            ->post(route('checkout.mock.confirm', $order), [])
+            ->post(route('checkout.confirm.store', $order), [])
             ->assertRedirect(route('checkout.failed'));
 
         $this->assertSame('failed', $order->fresh()->status);
@@ -138,10 +154,10 @@ class CheckoutTest extends TestCase
         $course = $this->unownedCourse();
         $order = $this->pendingOrderFor(Course::class, $course->id);
 
-        $this->actingAs($this->buyer)->post(route('checkout.mock.confirm', $order), ['success' => true]);
+        $this->actingAs($this->buyer)->post(route('checkout.confirm.store', $order), ['success' => true]);
 
         $this->actingAs($this->buyer)
-            ->post(route('checkout.mock.confirm', $order), ['success' => true])
+            ->post(route('checkout.confirm.store', $order), ['success' => true])
             ->assertForbidden();
     }
 
@@ -151,24 +167,14 @@ class CheckoutTest extends TestCase
         $order = $this->pendingOrderFor(Course::class, $course->id);
 
         $this->actingAs(User::factory()->create(['role' => 'student']))
-            ->get(route('checkout.mock', $order))
+            ->get(route('checkout.confirm', $order))
             ->assertForbidden();
 
         $this->actingAs(User::factory()->create(['role' => 'student']))
-            ->post(route('checkout.mock.confirm', $order), ['success' => true])
+            ->post(route('checkout.confirm.store', $order), ['success' => true])
             ->assertForbidden();
 
         $this->assertSame('pending', $order->fresh()->status);
-    }
-
-    public function test_the_mock_checkout_is_unreachable_when_mocking_is_off(): void
-    {
-        config(['paymob.mock' => false]);
-
-        $course = $this->unownedCourse();
-        $order = $this->pendingOrderFor(Course::class, $course->id);
-
-        $this->actingAs($this->buyer)->get(route('checkout.mock', $order))->assertNotFound();
     }
 
     public function test_guests_cannot_start_checkout(): void
@@ -179,73 +185,17 @@ class CheckoutTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_a_webhook_with_a_bad_hmac_is_ignored(): void
+    public function test_orders_page_lists_the_buyers_orders(): void
     {
         $course = $this->unownedCourse();
         $order = $this->pendingOrderFor(Course::class, $course->id);
 
-        config(['paymob.hmac_secret' => 'test-secret']);
-
-        $this->post(route('payment.webhook', ['hmac' => 'not-the-right-hmac']), [
-            'obj' => [
-                'id' => 'TX-1',
-                'success' => true,
-                'amount_cents' => $order->amount * 100,
-                'currency' => 'EGP',
-                'order' => ['merchant_order_id' => "ORDER-{$order->id}-1234567890"],
-            ],
-        ])
+        $this->actingAs($this->buyer)
+            ->get(route('dashboard.orders'))
             ->assertOk()
-            ->assertExactJson(['status' => 'ignored']);
+            ->assertSee('دفع يدوي');
 
-        $this->assertSame('pending', $order->fresh()->status);
-        $this->assertDatabaseMissing('enrollments', [
-            'user_id' => $this->buyer->id,
-            'course_id' => $course->id,
-        ]);
-    }
-
-    public function test_a_webhook_with_a_valid_hmac_fulfils_the_order(): void
-    {
-        $secret = 'test-secret';
-        config(['paymob.hmac_secret' => $secret]);
-
-        $course = $this->unownedCourse();
-        $order = $this->pendingOrderFor(Course::class, $course->id);
-
-        $transaction = [
-            'amount_cents' => $order->amount * 100,
-            'created_at' => '2026-01-01T00:00:00.000000',
-            'currency' => 'EGP',
-            'error_occured' => false,
-            'has_parent_transaction' => false,
-            'id' => 'TX-9',
-            'integration_id' => 5814805,
-            'is_3d_secure' => false,
-            'is_auth' => false,
-            'is_capture' => false,
-            'is_refunded' => false,
-            'is_standalone_payment' => true,
-            'is_voided' => false,
-            'order' => ['id' => 123, 'merchant_order_id' => "ORDER-{$order->id}-1234567890"],
-            'owner' => 7654321,
-            'pending' => false,
-            'source_data' => ['pan' => '234567******1234', 'sub_type' => 'MasterCard', 'type' => 'card'],
-            'success' => true,
-        ];
-
-        $hmac = hash_hmac('sha512', $this->concatHmacFields($transaction), $secret);
-
-        $this->post(route('payment.webhook', ['hmac' => $hmac]), ['obj' => $transaction])
-            ->assertOk()
-            ->assertExactJson(['status' => 'ok']);
-
-        $this->assertSame('paid', $order->fresh()->status);
-        $this->assertSame('TX-9', $order->fresh()->paymob_transaction_id);
-        $this->assertDatabaseHas('enrollments', [
-            'user_id' => $this->buyer->id,
-            'course_id' => $course->id,
-        ]);
+        $this->assertDatabaseHas('orders', ['id' => $order->id]);
     }
 
     /**
@@ -279,31 +229,7 @@ class CheckoutTest extends TestCase
             'amount' => 100,
             'currency' => 'EGP',
             'status' => 'pending',
-            'payment_method' => 'card',
+            'payment_method' => 'manual',
         ]);
-    }
-
-    /**
-     * Rebuild Paymob's HMAC string. Field order is fixed by Paymob's docs and
-     * must match PaymobService::verifyHmac() exactly.
-     */
-    protected function concatHmacFields(array $transaction): string
-    {
-        $fields = [
-            'amount_cents', 'created_at', 'currency', 'error_occured', 'has_parent_transaction',
-            'id', 'integration_id', 'is_3d_secure', 'is_auth', 'is_capture', 'is_refunded',
-            'is_standalone_payment', 'is_voided', 'order.id', 'owner', 'pending',
-            'source_data.pan', 'source_data.sub_type', 'source_data.type', 'success',
-        ];
-
-        $concatenated = '';
-
-        foreach ($fields as $field) {
-            $value = data_get($transaction, $field);
-
-            $concatenated .= is_bool($value) ? ($value ? 'true' : 'false') : (string) ($value ?? '');
-        }
-
-        return $concatenated;
     }
 }
