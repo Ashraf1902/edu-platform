@@ -9,7 +9,7 @@ inbox.
 
 Built with **Laravel 11 + Blade** and a hand-written CSS/Vite/anime.js front end —
 no React, no Inertia, no CSS framework. The codebase is intentionally small and
-readable, with 79 feature tests covering the real HTTP flows.
+readable, with 78 feature tests covering the real HTTP flows.
 
 ## Screenshots
 
@@ -22,6 +22,10 @@ Captured from the running application (`docs/screenshots/`):
 | Student dashboard | My courses |
 | --- | --- |
 | ![Student dashboard](docs/screenshots/student-dashboard.png) | ![My courses](docs/screenshots/student-courses.png) |
+
+| Checkout |
+| --- |
+| ![Checkout page](docs/screenshots/checkout.png) |
 
 ## Key features
 
@@ -37,10 +41,11 @@ Captured from the running application (`docs/screenshots/`):
   Teachers are scoped to their own courses (`TeacherBaseController`).
 - **Admin console** — teacher and student management, orders/refunds, subscription
   plans, contact-message replies and certificate management.
-- **Payments** — Paymob card/wallet checkout with HMAC-verified browser callback
-  and server-to-server webhook, plus a built-in mock checkout for local
-  development. Course orders create one enrolment; plan orders create a
-  subscription and enrol the student in every course.
+- **Checkout & enrolment** — self-contained manual/demo checkout with no external
+  payment gateway: the student creates a pending order, then confirms or cancels
+  it on the confirmation screen. Course orders create one enrolment; plan orders
+  create a subscription and enrol the student in every course. Orders are
+  fulfilled exactly once and can be marked refunded by an admin.
 
 ## Backend highlights
 
@@ -48,7 +53,7 @@ Captured from the running application (`docs/screenshots/`):
 | --- | --- |
 | **Authentication** | Session-based auth with custom `RegisteredUserController` / `AuthenticatedSessionController`, validated registration (grade enum, confirmed password, unique email), remember-me, password change, and role-based post-login redirects. |
 | **Roles & permissions** | `student` / `teacher` / `admin` role column plus dedicated `admin` and `teacher` middleware aliases (`bootstrap/app.php`, `app/Http/Middleware/`). Teacher controllers additionally verify ownership of each course/lesson/test before allowing edits. |
-| **Enrolment & checkout** | `CheckoutController` + `PaymobService` create idempotent `Order` records, verify Paymob's SHA-512 HMAC with `hash_equals`, and fulfil `Course` or `Plan` orders exactly once even if both callback and webhook fire. CSRF is exempted for the server-to-server `payment/webhook` route. |
+| **Enrolment & checkout** | `CheckoutController` creates an `Order` for a `Course` or `Plan`, restricts confirmation to the order owner, and fulfils it exactly once: course orders create an `Enrollment`, plan orders create a `Subscription` plus enrolment in every course. All web routes (including checkout) are CSRF-protected and require authentication. |
 | **Lessons & progress** | `ProgressService::recalculate()` derives `Enrollment.progress` and `next_lesson` from real `lesson_completions` rows and recomputes everyone in a course when a teacher changes its lessons. |
 | **Quizzes & grading** | `Test`, `Question`, `QuestionOption`, `TestResult` and `TestAnswer` models. `DashboardController::testSubmit()` enforces enrolment, single attempt and `scheduled_at`, scores weighted points against `total_marks`, and stores each selected option. Teachers manage questions and view results. |
 | **Assignments** | File + notes submission, teacher grading, and re-submission blocked once graded. |
@@ -57,11 +62,11 @@ Captured from the running application (`docs/screenshots/`):
 ## Tech stack
 
 - **Backend:** PHP 8.2+, Laravel 11, Eloquent/SQLite (tests) & MySQL (app),
-  mPDF for Arabic PDF certificates, Paymob HTTP API.
+  mPDF for Arabic PDF certificates.
 - **Frontend:** Blade templates, vanilla CSS with custom properties and RTL
   layout, Vite 5, anime.js for word-staggered hero reveals, scroll reveals,
   ambient section-mood transitions and cursor glow.
-- **Quality:** PHPUnit 11 (79 feature tests / 252 assertions), Laravel Pint,
+- **Quality:** PHPUnit 11 (78 feature tests / 253 assertions), Laravel Pint,
   GitHub Actions CI on pushes and pull requests (PHP 8.3 + MySQL 8 service).
 
 ## Local setup
@@ -86,8 +91,9 @@ npm run build                 # or `npm run dev` with hot reload
 php artisan serve
 ```
 
-Open <http://localhost:8000>. For a quick local payment demo without a Paymob
-account, set `PAYMOB_MOCK=true` in `.env` to enable `/checkout/mock/{order}`.
+Open <http://localhost:8000>. Checkout works out of the box with no third-party
+account: choose **manual** or **demo** on the checkout page and confirm the
+pending order to activate the enrolment or subscription.
 
 ### Seeded demo accounts
 
@@ -123,10 +129,9 @@ complete lessons → certificate → quiz), `DashboardTest`, `RoleAccessTest`,
 ## Configuration notes
 
 - `.env` is git-ignored; `.env.example` is the committed template with all
-  secrets left blank. Never commit real `APP_KEY`, mail or Paymob credentials.
-- Paymob integration is configured with `PAYMOB_*` variables in `.env`;
-  `config/paymob.php` reads `PAYMOB_HMAC`, which both the callback and webhook
-  verify before fulfilling an order.
+  secrets left blank. Never commit real `APP_KEY` or mail credentials.
+- No third-party payment gateway or webhook is configured; checkout is handled
+  entirely in `CheckoutController` with local `orders` records.
 - Mail delivery is non-fatal: if SMTP is unconfigured or unreachable
   (`530 Authentication Required`, etc.), the exception is reported to the log
   and the in-app notification and certificate are still saved.
